@@ -17,8 +17,9 @@
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use schemars::gen::SchemaSettings;
-use schemars::schema::{RootSchema, Schema as SchemaNode};
+use schemars::generate::SchemaSettings;
+use schemars::Schema;
+use serde_json::{Map, Value};
 
 use rbx_core::generated::{CheckReport, GeneratedFile};
 
@@ -91,28 +92,46 @@ fn run(cli: &Cli) -> Result<()> {
 /// Draft 7, not the 2020-12 default: taplo and VS Code's Even Better TOML,
 /// the two consumers this exists for, are built on draft 7 validators, and a
 /// newer draft makes them fall back to a silent partial validation.
-fn schema() -> RootSchema {
+fn schema() -> Schema {
     let generator = SchemaSettings::draft07().into_generator();
     let mut body = generator.into_root_schema_for::<rbx_apikey::config::RawFile>();
 
     // The root model's Rust name is an implementation detail and reads as
     // noise in an editor's hover. The file name is what the user is looking at.
-    let meta = body.schema.metadata();
-    meta.title = Some(CONFIG_FILE.to_string());
-    meta.description = Some(DESCRIPTION.to_string());
+    body.insert("title".to_string(), CONFIG_FILE.into());
+    body.insert("description".to_string(), DESCRIPTION.into());
 
     strip_rust_doc_links(&mut body);
     body
 }
 
-/// Rewrite rustdoc intra-doc links into plain text, everywhere in the schema.
+/// Rewrite rustdoc intra-doc links into plain text, everywhere in the schema,
+/// and join the lines of each paragraph.
 ///
 /// The doc comments are written for someone reading the source, so they link
 /// Rust items with brackets. That renders as a link in rustdoc and as literal
 /// brackets in an editor tooltip, pointing at a name the reader of a TOML file
 /// cannot look up. Stripping the brackets keeps the sentence.
-fn strip_rust_doc_links(root: &mut RootSchema) {
+fn strip_rust_doc_links(root: &mut Schema) {
+    // schemars 1 keeps the line breaks of a doc comment, where 0.8 joined
+    // the lines of a paragraph. A tooltip shows them as they are, wrapped at
+    // the width of the source, so the lines are joined again here.
+    fn unwrap_lines(text: &str) -> String {
+        text.split("\n\n")
+            .map(|paragraph| {
+                paragraph
+                    .lines()
+                    .map(str::trim)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+
     fn clean(text: &str) -> String {
+        let text = unwrap_lines(text);
+        let text = text.as_str();
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(start) = rest.find("[`") {
@@ -129,45 +148,39 @@ fn strip_rust_doc_links(root: &mut RootSchema) {
         out
     }
 
-    fn walk(node: &mut SchemaNode) {
-        let SchemaNode::Object(object) = node else {
-            return;
-        };
-        if let Some(meta) = object.metadata.as_mut() {
-            if let Some(description) = meta.description.as_mut() {
-                *description = clean(description);
-            }
-        }
-        if let Some(validation) = object.object.as_mut() {
-            for schema in validation.properties.values_mut() {
-                walk(schema);
-            }
-            if let Some(additional) = validation.additional_properties.as_mut() {
-                walk(additional);
-            }
-        }
-        if let Some(array) = object.array.as_mut() {
-            if let Some(schemars::schema::SingleOrVec::Single(items)) = array.items.as_mut() {
-                walk(items);
-            }
-        }
-        for schema in object.subschemas.as_mut().into_iter().flat_map(|s| {
-            s.any_of
-                .iter_mut()
-                .chain(s.one_of.iter_mut())
-                .chain(s.all_of.iter_mut())
-                .flatten()
-        }) {
-            walk(schema);
+    // schemars 1 hands the schema over as JSON, so the walk follows the
+    // keywords that hold subschemas, as the typed walk of 0.8 did: a key
+    // named `description` inside a `default` or an `examples` value is data.
+    fn walk(node: &mut Value) {
+        if let Value::Object(object) = node {
+            walk_object(object);
         }
     }
 
-    for schema in root.definitions.values_mut() {
-        walk(schema);
+    fn walk_object(object: &mut Map<String, Value>) {
+        if let Some(Value::String(description)) = object.get_mut("description") {
+            *description = clean(description);
+        }
+        if let Some(Value::Object(properties)) = object.get_mut("properties") {
+            properties.values_mut().for_each(walk);
+        }
+        if let Some(additional) = object.get_mut("additionalProperties") {
+            walk(additional);
+        }
+        if let Some(items) = object.get_mut("items") {
+            walk(items);
+        }
+        for keyword in ["anyOf", "oneOf", "allOf"] {
+            if let Some(Value::Array(schemas)) = object.get_mut(keyword) {
+                schemas.iter_mut().for_each(walk);
+            }
+        }
     }
-    let mut root_node = SchemaNode::Object(root.schema.clone());
-    walk(&mut root_node);
-    if let SchemaNode::Object(object) = root_node {
-        root.schema = object;
+
+    if let Some(Value::Object(definitions)) = root.get_mut("definitions") {
+        definitions.values_mut().for_each(walk);
+    }
+    if let Some(object) = root.as_object_mut() {
+        walk_object(object);
     }
 }
