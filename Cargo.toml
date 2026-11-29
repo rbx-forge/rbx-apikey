@@ -44,17 +44,17 @@ dialoguer = "0.12"
 # Same major as `rbx-core`, so the `reqwest::Client` it builds is the type this
 # crate sends requests with. TLS is whatever `rbx-core` selects, which is
 # rustls over the OS trust store: no OpenSSL to find at launch.
-reqwest = { version = "0.12", default-features = false, features = ["json"] }
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1.2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
-schemars = { version = "0.8", default-features = false, features = ["derive"], optional = true }
+schemars = { version = "1", default-features = false, features = ["derive"], optional = true }
 # The HTTP client with its retry policy, the Roblox session check, the Studio
 # cookie lookup with its consent prompt, `rbxplace.toml` parsing and the
 # lockfile writer. A release tag: Cargo.lock pins the commit it names, and a
 # fix arrives by moving the tag here, then `cargo update -p rbx-core`.
-rbx-core = { git = "https://github.com/rbx-forge/rbx-core", tag = "v0.2.0" }
+rbx-core = { git = "https://github.com/rbx-forge/rbx-core", tag = "v0.3.0" }
 
 [dev-dependencies]
 tempfile = "3"
