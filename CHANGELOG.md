@@ -2,9 +2,11 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
 ### Changed
 
-- **Certificates are checked by the operating system's verifier.** Built on rbx-core 0.3.0 and reqwest 0.13: TLS is still rustls over the OS trust store, but a server's certificate now goes through the platform verifier (rustls-platform-verifier) rather than being checked against the roots read out of the store, so Windows and macOS apply their own checks to it, and no longer read a CA from `SSL_CERT_FILE` or `SSL_CERT_DIR`. The crypto underneath is aws-lc-rs rather than ring. The proxy still comes from `HTTPS_PROXY` and the other environment variables only.
+- **Certificates are checked by the operating system's verifier.** Built on rbx-core 0.3.0 and reqwest 0.13: TLS is still rustls over the OS trust store, but a server's certificate now goes through the platform verifier (rustls-platform-verifier) rather than being checked against the roots read out of the store, so Windows and macOS apply their own checks to it, and no longer read a CA from `SSL_CERT_FILE` or `SSL_CERT_DIR`: install it in the system store (the Windows certificate store, the macOS Keychain). Linux still reads both variables. The crypto underneath is aws-lc-rs rather than ring. The proxy still comes from `HTTPS_PROXY` and the other environment variables only.
 
 ## [0.2.1] - 2026-11-11
 
