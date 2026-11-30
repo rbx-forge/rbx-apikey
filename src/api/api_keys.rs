@@ -303,13 +303,12 @@ impl RbxApiKeyClient {
     pub async fn get_api_key(&self, cloud_auth_id: &str) -> Result<Option<Value>> {
         let cookie = self.raw_cookie()?;
         let url = format!("{}/{}", self.cloud_auth_url(), cloud_auth_id);
-        let response = self
-            .client
-            .get(&url)
-            .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
-            .send()
-            .await?;
-        rbx_core::cookie::observe(&response);
+        let response = rbx_core::cookie::send(
+            self.client
+                .get(&url)
+                .header(header::COOKIE, rbx_core::session::cookie_header(cookie)),
+        )
+        .await?;
         let status = response.status();
         if status == StatusCode::NOT_FOUND {
             return Ok(None);

@@ -108,15 +108,14 @@ impl RbxApiKeyClient {
         }
 
         // Private universe → develop API with cookie.
-        let cookie = self.cookie_header()?;
+        let cookie = self.raw_cookie()?;
         let url = format!("https://develop.roblox.com/v1/universes/{}", universe_id);
-        let resp = self
-            .client
-            .get(&url)
-            .header(header::COOKIE, &cookie)
-            .send()
-            .await?;
-        rbx_core::cookie::observe(&resp);
+        let resp = rbx_core::cookie::send(
+            self.client
+                .get(&url)
+                .header(header::COOKIE, rbx_core::session::cookie_header(cookie)),
+        )
+        .await?;
         let status = resp.status();
         let body = resp.text().await?;
         if !status.is_success() {
