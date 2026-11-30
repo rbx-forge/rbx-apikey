@@ -193,7 +193,7 @@ async fn identify_secret_with(
 ) -> Result<KeyMatch> {
     // Fail early and with the cookie message rather than sending an
     // unauthenticated POST and reporting whatever Roblox says about it.
-    client.cookie_header()?;
+    client.require_cookie()?;
     // Before the listing, and with `?`: an absent lockfile already loads as an
     // empty one, so a default here only ever replaced an error, and an
     // unreadable lockfile then showed the key as one this project never made.
@@ -241,7 +241,7 @@ async fn facts_for_id_with(
     lock_path: &Path,
     cloud_auth_id: &str,
 ) -> Result<Option<KeyFacts>> {
-    client.cookie_header()?;
+    client.require_cookie()?;
     // As in `identify_secret_with`.
     let lk = lock::load_from(lock_path)?;
 

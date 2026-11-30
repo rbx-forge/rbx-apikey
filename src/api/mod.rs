@@ -91,18 +91,16 @@ impl RbxApiKeyClient {
         self.cookie.as_deref()
     }
 
-    /// Build a `.ROBLOSECURITY=...` header value, or fail with a friendly message.
+    /// Fail with the message naming the three ways to supply a cookie when
+    /// this client has none.
     ///
-    /// The value is the one to send now, rotation applied (`rbx_core::cookie`).
-    /// A request closure that may be sent twice builds it from [`Self::raw_cookie`]
-    /// on every attempt instead, and sends through `rbx_core::cookie::send`.
-    ///
-    /// The `.ROBLOSECURITY=` prefixing itself lives in `rbx_core::session`,
-    /// which is where the session check is: the check has to send the header
-    /// the later calls will send, byte for byte, or it vouches for something
-    /// else.
-    pub fn cookie_header(&self) -> Result<String> {
-        Ok(session::cookie_header(self.raw_cookie()?))
+    /// For a command that checks before its first request rather than at it.
+    /// It builds no header: a header built once goes stale when Roblox rotates
+    /// the cookie, so every request closure builds its own from
+    /// [`Self::raw_cookie`] on every attempt, with
+    /// `rbx_core::session::cookie_header`.
+    pub(crate) fn require_cookie(&self) -> Result<()> {
+        self.raw_cookie().map(|_| ())
     }
 
     /// The cookie as it was resolved, or the message naming the three ways to
@@ -133,7 +131,7 @@ impl RbxApiKeyClient {
     /// The read-only subcommands do not call it: a listing that fails is a
     /// listing that did not print, with nothing left behind.
     ///
-    /// A missing cookie is left to `cookie_header`, whose message names the
+    /// A missing cookie is left to `raw_cookie`, whose message names the
     /// three ways to supply one.
     pub async fn require_valid_session(&self) -> Result<()> {
         let Some(cookie) = self.cookie.as_deref() else {
@@ -364,7 +362,7 @@ mod session_tests {
     }
 
     /// The cookie leaves in the form Roblox reads, whichever form it was
-    /// supplied in: the same normalisation `cookie_header` applies to every
+    /// supplied in: the same normalisation `session::cookie_header` applies to every
     /// other call this client makes.
     #[tokio::test]
     async fn the_session_call_carries_the_normalised_cookie() {
@@ -383,7 +381,7 @@ mod session_tests {
     }
 
     /// No cookie is not an expired session, and this is not the place that
-    /// reports it: `cookie_header` names the three ways to supply one, at the
+    /// reports it: `require_cookie` names the three ways to supply one, at the
     /// call that actually needs it.
     #[tokio::test]
     async fn no_cookie_at_all_is_left_to_the_call_that_needs_one() {
@@ -392,6 +390,6 @@ mod session_tests {
 
         assert!(client.require_valid_session().await.is_ok());
         assert!(users.received_requests().await.unwrap().is_empty());
-        assert!(client.cookie_header().is_err());
+        assert!(client.require_cookie().is_err());
     }
 }
