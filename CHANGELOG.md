@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **`doctor` takes `RBX_API_KEY` set but empty, or only whitespace, as no key**, instead of a key to introspect.
+- Built on rbx-core 0.5.1: a `Set-Cookie` that deletes the session cookie with its expiry time glued to the zone (`00:00:00GMT`) is no longer taken for a rotation.
+
 ## [0.4.0] - 2026-11-30
 
 ### Changed

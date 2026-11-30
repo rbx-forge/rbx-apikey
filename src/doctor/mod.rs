@@ -173,7 +173,9 @@ fn resolve_active_key(
         });
     }
 
-    let secret = global.api_key.as_deref()?;
+    // `RBX_API_KEY=` sets the variable without giving a key: an empty or
+    // blank value is no key, not one to introspect.
+    let secret = rbx_core::api::present_api_key(global.api_key.as_deref())?;
     // clap merges the flag and the env var into one Option, so the only way to
     // tell them apart is to look the variable up again. Equal values mean the
     // env var supplied it (or both did, with the same value, which reads the
@@ -990,6 +992,20 @@ mod tests {
 
         assert_eq!(active.secret, "from-file");
         assert!(matches!(active.origin, KeyOrigin::Declared { .. }));
+    }
+
+    /// `RBX_API_KEY=` set without a value is no key, not an empty one to
+    /// introspect.
+    #[test]
+    fn an_empty_or_blank_key_from_the_environment_is_no_key() {
+        for blank in ["", "  ", "\n"] {
+            let mut global = flags();
+            global.api_key = Some(blank.into());
+            assert!(
+                resolve_active_key(&cli(None), &global, &[]).is_none(),
+                "{blank:?}"
+            );
+        }
     }
 
     #[test]

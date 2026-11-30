@@ -54,7 +54,7 @@ schemars = { version = "1", default-features = false, features = ["derive"], opt
 # cookie lookup with its consent prompt, `rbxplace.toml` parsing and the
 # lockfile writer. A release tag: Cargo.lock pins the commit it names, and a
 # fix arrives by moving the tag here, then `cargo update -p rbx-core`.
-rbx-core = { git = "https://github.com/rbx-forge/rbx-core", tag = "v0.5.0" }
+rbx-core = { git = "https://github.com/rbx-forge/rbx-core", tag = "v0.5.1" }
 
 [dev-dependencies]
 tempfile = "3"
