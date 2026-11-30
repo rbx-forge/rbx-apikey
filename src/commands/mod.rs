@@ -267,6 +267,8 @@ mod tests {
     /// there against a seam; what this owns is adding nothing to it.
     #[test]
     fn make_client_takes_the_resolved_cookie_and_adds_nothing() {
+        // Resolution holds the cookie process-wide (`rbx_core::cookie`).
+        let _lock = rbx_core::cookie::test_lock();
         for no_auto_cookie in [false, true] {
             let global = flags(no_auto_cookie);
             assert_eq!(
