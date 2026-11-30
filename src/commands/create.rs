@@ -933,15 +933,17 @@ mod tests {
                 .clone();
 
             // Stopped while the check hangs, as a Ctrl-C would stop it.
-            let stopped = tokio::time::timeout(
-                std::time::Duration::from_millis(500),
+            let stopped = stop_during(
+                &server,
+                "POST",
+                "/api-keys/v1/introspect",
                 create_planned(
                     &cfg, None, &mut lk, &client, "deploy", &resolved, CREATOR, true, false,
                     &lock_path,
                 ),
             )
             .await;
-            assert!(stopped.is_err(), "the check should still be hanging");
+            assert!(stopped.is_none(), "the check should still be hanging");
 
             let on_disk = lock::load_from(&lock_path).unwrap();
             assert_eq!(lock::get(&on_disk, "deploy").unwrap().cloud_auth_id, NEW_ID);
@@ -969,6 +971,37 @@ mod tests {
                 .map(|r| format!("{} {}", r.method, r.url.path()))
                 .filter(|r| r.starts_with(verb) || verb.is_empty())
                 .collect()
+        }
+
+        /// Runs `fut` until `server` has received `verb hanging`, then
+        /// drops it, as a Ctrl-C during that request would. `None` when it was
+        /// stopped. Waiting for the request, not a fixed delay, keeps a slow CI
+        /// runner from stopping the run before it gets there.
+        async fn stop_during<F: std::future::Future>(
+            server: &MockServer,
+            verb: &str,
+            hanging: &str,
+            fut: F,
+        ) -> Option<F::Output> {
+            let reached = async {
+                loop {
+                    let seen = server.received_requests().await.unwrap_or_default();
+                    if seen
+                        .iter()
+                        .any(|r| r.method.as_str() == verb && r.url.path() == hanging)
+                    {
+                        return;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            };
+            tokio::select! {
+                out = fut => Some(out),
+                () = reached => None,
+                () = tokio::time::sleep(std::time::Duration::from_secs(20)) => {
+                    panic!("{verb} {hanging} was never requested")
+                }
+            }
         }
 
         /// The bug: `--force` created a second key and wrote it over the
@@ -1112,15 +1145,17 @@ mod tests {
                 .clone();
 
             // Stopped while the PATCH hangs, as a Ctrl-C would stop it.
-            let stopped = tokio::time::timeout(
-                std::time::Duration::from_millis(500),
+            let stopped = stop_during(
+                &server,
+                "PATCH",
+                "/cloud-authentication/v1/apiKey",
                 create_planned(
                     &cfg, None, &mut lk, &client, "deploy", &resolved, CREATOR, true, true,
                     &lock_path,
                 ),
             )
             .await;
-            assert!(stopped.is_err(), "the PATCH should still be hanging");
+            assert!(stopped.is_none(), "the PATCH should still be hanging");
             assert_eq!(requests(&server, "PATCH").await.len(), 1);
 
             let on_disk = lock::load_from(&lock_path).unwrap();
