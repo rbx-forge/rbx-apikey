@@ -160,7 +160,7 @@ pub fn explain_invalid_name_or_description(
 /// every subcommand here. `resolve_cookie` is the whole chain, so this has
 /// nothing left to add.
 pub fn make_client(global: &GlobalFlags) -> RbxApiKeyClient {
-    RbxApiKeyClient::new(global.resolve_cookie())
+    RbxApiKeyClient::new(global.resolve_cookie()).with_cookie_refused(global.cookie_refused())
 }
 
 /// `rbxplace.toml`, or `None` when there is none.
@@ -278,6 +278,25 @@ mod tests {
                  {no_auto_cookie})"
             );
         }
+    }
+
+    /// `RBX_COOKIE=` is "no cookie": nothing to send, and a command that needs
+    /// one says why there is none instead of sending the reader to Studio,
+    /// which the empty value keeps out.
+    #[test]
+    fn an_empty_cookie_is_no_cookie_and_says_so() {
+        let _lock = rbx_core::cookie::test_lock();
+        let global = GlobalFlags {
+            cookie: Some(String::new()),
+            auto_cookie: true,
+            ..flags(false)
+        };
+
+        let client = make_client(&global);
+
+        assert_eq!(client.cookie(), None);
+        let err = client.require_cookie().unwrap_err().to_string();
+        assert_eq!(err, rbx_core::session::EMPTY_COOKIE);
     }
 
     /// The name of a fan-out declaration matches no key, and the useful half

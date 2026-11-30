@@ -54,6 +54,9 @@ struct UniversePermissions {
 
 pub async fn run(global: &GlobalFlags, places: &[u64]) -> Result<()> {
     let Some(cookie) = global.resolve_cookie() else {
+        if global.cookie_refused() {
+            bail!(rbx_core::session::EMPTY_COOKIE);
+        }
         bail!(
             "no .ROBLOSECURITY cookie. This check authenticates as you, not as a key, because \
              a key cannot answer questions about a universe it is not bound to. Sign in to \

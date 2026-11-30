@@ -23,6 +23,9 @@ const USERS_HOST: &str = "https://users.roblox.com";
 pub struct RbxApiKeyClient {
     client: Client,
     cookie: Option<String>,
+    /// `--cookie` / `RBX_COOKIE` was set empty, the explicit "no cookie".
+    /// Changes only what a command that needs one is told.
+    cookie_refused: bool,
     csrf_token: CsrfToken,
     /// Where the cloud-authentication endpoints live.
     ///
@@ -44,10 +47,18 @@ impl RbxApiKeyClient {
         Self {
             client,
             cookie,
+            cookie_refused: false,
             csrf_token: CsrfToken::new(),
             base: ApiBase::default(),
             users_base: ApiBase::new(USERS_HOST),
         }
+    }
+
+    /// Say that the cookie was refused with `RBX_COOKIE=`, so a command that
+    /// needs one is told why there is none rather than to sign in to Studio.
+    pub fn with_cookie_refused(mut self, refused: bool) -> Self {
+        self.cookie_refused = refused;
+        self
     }
 
     /// Point the client at another host. Tests only, and compiled only for
@@ -116,6 +127,11 @@ impl RbxApiKeyClient {
     /// same cookie.
     fn raw_cookie(&self) -> Result<&str> {
         self.cookie.as_deref().ok_or_else(|| {
+            if self.cookie_refused {
+                // "Sign in to Studio" would not help: the empty value keeps
+                // Studio out of the run.
+                return anyhow::anyhow!(session::EMPTY_COOKIE);
+            }
             anyhow::anyhow!(
                 "No Studio cookie found. Sign in to Roblox Studio with the account that holds the keys, pass --cookie, or set RBX_COOKIE."
             )

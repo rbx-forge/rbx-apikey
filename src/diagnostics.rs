@@ -315,7 +315,7 @@ pub fn expiry_text(expires_at: Option<&str>) -> String {
 /// with the credential it prints. That second lookup is gone, so the special
 /// case is too: honouring the flag is now simply what `resolve_cookie` does.
 fn make_client(global: &GlobalFlags) -> RbxApiKeyClient {
-    RbxApiKeyClient::new(global.resolve_cookie())
+    RbxApiKeyClient::new(global.resolve_cookie()).with_cookie_refused(global.cookie_refused())
 }
 
 #[cfg(test)]
