@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-30
+
 ### Fixed
 
 - **`doctor` takes `RBX_API_KEY` set but empty, or only whitespace, as no key**, instead of a key to introspect.
