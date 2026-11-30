@@ -116,6 +116,7 @@ impl RbxApiKeyClient {
             .header(header::COOKIE, &cookie)
             .send()
             .await?;
+        rbx_core::cookie::observe(&resp);
         let status = resp.status();
         let body = resp.text().await?;
         if !status.is_success() {

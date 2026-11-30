@@ -230,14 +230,14 @@ pub struct ListApiKeysResponse {
 
 impl RbxApiKeyClient {
     pub async fn create_api_key(&self, props: &ConfigProperties) -> Result<CreateApiKeyResponse> {
-        let cookie = self.cookie_header()?;
+        let cookie = self.raw_cookie()?;
         let cloud_auth = self.cloud_auth_url();
         let body = serde_json::to_string(&CreateBody { props })?;
         let response = self
             .send_with_csrf(|| {
                 self.client
                     .request(Method::POST, &cloud_auth)
-                    .header(header::COOKIE, &cookie)
+                    .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
                     .header(header::CONTENT_TYPE, "application/json")
                     .body(body.clone())
             })
@@ -251,7 +251,7 @@ impl RbxApiKeyClient {
         cloud_auth_id: &str,
         props: &ConfigProperties,
     ) -> Result<UpdateApiKeyResponse> {
-        let cookie = self.cookie_header()?;
+        let cookie = self.raw_cookie()?;
         let cloud_auth = self.cloud_auth_url();
         let body = serde_json::to_string(&UpdateBody {
             cloud_auth_id,
@@ -261,7 +261,7 @@ impl RbxApiKeyClient {
             .send_with_csrf(|| {
                 self.client
                     .request(Method::PATCH, &cloud_auth)
-                    .header(header::COOKIE, &cookie)
+                    .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
                     .header(header::CONTENT_TYPE, "application/json")
                     .body(body.clone())
             })
@@ -271,13 +271,13 @@ impl RbxApiKeyClient {
     }
 
     pub async fn regenerate_secret(&self, cloud_auth_id: &str) -> Result<RegenerateResponse> {
-        let cookie = self.cookie_header()?;
+        let cookie = self.raw_cookie()?;
         let url = format!("{}/{}/regenerate", self.cloud_auth_url(), cloud_auth_id);
         let response = self
             .send_with_csrf(|| {
                 self.client
                     .request(Method::POST, &url)
-                    .header(header::COOKIE, &cookie)
+                    .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
                     .header(header::CONTENT_TYPE, "application/json")
                     .body("")
             })
@@ -287,13 +287,13 @@ impl RbxApiKeyClient {
     }
 
     pub async fn delete_api_key(&self, cloud_auth_id: &str) -> Result<()> {
-        let cookie = self.cookie_header()?;
+        let cookie = self.raw_cookie()?;
         let url = format!("{}/{}", self.cloud_auth_url(), cloud_auth_id);
         let _ = self
             .send_with_csrf(|| {
                 self.client
                     .request(Method::DELETE, &url)
-                    .header(header::COOKIE, &cookie)
+                    .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
             })
             .await?;
         Ok(())
@@ -301,14 +301,15 @@ impl RbxApiKeyClient {
 
     /// Returns Ok(None) if Roblox returns 404 (key no longer exists).
     pub async fn get_api_key(&self, cloud_auth_id: &str) -> Result<Option<Value>> {
-        let cookie = self.cookie_header()?;
+        let cookie = self.raw_cookie()?;
         let url = format!("{}/{}", self.cloud_auth_url(), cloud_auth_id);
         let response = self
             .client
             .get(&url)
-            .header(header::COOKIE, &cookie)
+            .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
             .send()
             .await?;
+        rbx_core::cookie::observe(&response);
         let status = response.status();
         if status == StatusCode::NOT_FOUND {
             return Ok(None);
@@ -338,7 +339,7 @@ impl RbxApiKeyClient {
         limit: u32,
         group_id: Option<u64>,
     ) -> Result<ListApiKeysResponse> {
-        let cookie = self.cookie_header()?;
+        let cookie = self.raw_cookie()?;
         let list_url = self.list_url();
         let body = serde_json::to_string(&ListBody {
             cursor,
@@ -350,7 +351,7 @@ impl RbxApiKeyClient {
             .send_with_csrf(|| {
                 self.client
                     .request(Method::POST, &list_url)
-                    .header(header::COOKIE, &cookie)
+                    .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
                     .header(header::CONTENT_TYPE, "application/json")
                     .body(body.clone())
             })

@@ -103,6 +103,10 @@ impl RbxApiKeyClient {
     /// The cookie as it was resolved, or the message naming the three ways to
     /// supply one.
     ///
+    /// A request closure builds its header from this on every attempt, with
+    /// `rbx_core::session::cookie_header`, so a value Roblox rotated during the
+    /// run (`rbx_core::cookie`) is the one a CSRF retry sends.
+    ///
     /// The session check is keyed on this value, not on the header built from
     /// it: keying on both forms would make one run ask Roblox twice about the
     /// same cookie.
