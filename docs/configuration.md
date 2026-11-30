@@ -41,7 +41,7 @@ expiration_days = 30
 | `envs` | Env names from `rbxplace.toml`, or a table of groups: see [One key per environment](#one-key-per-environment) |
 | `universe_ids` | Universes by id, used as written |
 | `place_ids` | Places by id, each resolved once to its universe and cached |
-| `group_ids`, `user_ids` | Targets for group and user scopes |
+| `group_ids`, `user_ids` | Targets for group and user scopes. One or the other on a key with a creator scope (`asset`, ...): Roblox keeps only the group targets of a key that names both, so the file is refused. Declare two keys |
 | `datastores` | Restrict data store scopes to named stores. See [below](#data-store-restrictions) |
 | `name` | Display name on Roblox (default: the key) |
 | `description` | Description on Roblox (default: generated) |

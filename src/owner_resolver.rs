@@ -217,6 +217,33 @@ pub fn cached_universe_ids(
         .collect()
 }
 
+/// The universes and owners a key was built from, read from the lockfile
+/// cache alone, in the shape [`scope_builder::build`] takes.
+///
+/// For `status --remote`, which compares what Roblox stores against what the
+/// config asks for and makes no request to find out. `None` when a target is
+/// not cached, or is cached without the owner the key's creator scopes need:
+/// what the key would be built from cannot be told offline then, and a guess
+/// would report a drift that is not there.
+pub fn cached_build_inputs(
+    cfg: &Config,
+    key_cfg: &KeyConfig,
+    cached: &BTreeMap<String, LockEnv>,
+) -> Option<(Vec<u64>, Vec<UniverseOwner>)> {
+    let needs_owners = scope_builder::needs_owner_resolution(key_cfg);
+    let mut universe_ids = Vec::new();
+    let mut owners = Vec::new();
+    for target in targets(cfg, key_cfg) {
+        let entry = cached.get(&target.cache_key())?;
+        if needs_owners && entry.owner_is_placeholder() {
+            return None;
+        }
+        universe_ids.push(entry.universe_id);
+        owners.push(lock::env_to_owner(entry));
+    }
+    Some((universe_ids, owners))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

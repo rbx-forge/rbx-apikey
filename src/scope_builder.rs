@@ -182,6 +182,19 @@ pub fn build(
     let mut scopes = Vec::new();
     let mut warnings = Vec::new();
 
+    // The owner fallback can mix the two kinds that `config` refuses to see
+    // declared together: Roblox keeps only the group targets of such a key.
+    let mixed_owners = owners.iter().any(|o| o.kind == OwnerType::User)
+        && owners.iter().any(|o| o.kind == OwnerType::Group);
+    if mixed_owners && needs_owner_resolution(key_cfg) {
+        warnings.push(
+            "the creator scopes target the owners of this key's universes, and those are a user \
+             and groups. Roblox keeps only the group targets of such a key, without an error: \
+             declare two keys, one per kind of owner, or set group_ids or user_ids."
+                .to_string(),
+        );
+    }
+
     for spec in &key_cfg.scopes {
         let lookup = scope_catalog::lookup(&spec.scope_type);
         if !lookup.known {
@@ -337,6 +350,29 @@ mod tests {
             }],
         );
         assert_eq!(r.scopes[0].target_parts, vec!["G7".to_string()]);
+    }
+
+    /// Universes owned by a user and a group put both kinds on one creator
+    /// scope through the fallback, which Roblox stores half of. Said before
+    /// anything is sent.
+    #[test]
+    fn owners_of_both_kinds_are_warned_about() {
+        let owner = |universe_id, owner_type, owner_id| UniverseOwner {
+            universe_id,
+            owner_type,
+            owner_id,
+        };
+        let mixed = [owner(1, OwnerType::Group, 7), owner(2, OwnerType::User, 8)];
+        let r = build(&k("asset", &["read"]), &[1, 2], &mixed);
+        assert!(
+            r.warnings.iter().any(|w| w.contains("declare two keys")),
+            "{:?}",
+            r.warnings
+        );
+
+        let groups = [owner(1, OwnerType::Group, 7), owner(2, OwnerType::Group, 9)];
+        let r = build(&k("asset", &["read"]), &[1, 2], &groups);
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
     }
 
     #[test]

@@ -648,6 +648,44 @@ fn check_readonly(name: &str, scopes: &[ScopeSpec]) -> Result<()> {
     Ok(())
 }
 
+/// Refuse a key whose creator-targeted scopes would name a user and groups.
+///
+/// A creator scope entry carries one target: `targetParts` is a path
+/// (`[universe_id, datastore]` for a data store), not a list of alternatives,
+/// so `user_ids` beside `group_ids` is sent as one entry per target. Measured
+/// on 2026-11-30, a key sent `asset:read,write` on a group and on a user came
+/// back from introspect with the group only, and nothing said the user was
+/// dropped. Whether one entry can carry both is not settled, so the mix is
+/// refused before anything is sent rather than half-created.
+///
+/// Only when a creator scope is declared: the ids target nothing else, and a
+/// key without one sends neither.
+fn check_creator_targets(name: &str, key: &KeyConfig) -> Result<()> {
+    if key.group_ids.is_empty() || key.user_ids.is_empty() {
+        return Ok(());
+    }
+    let creator_scopes: Vec<&str> = key
+        .scopes
+        .iter()
+        .filter(|s| {
+            crate::scope_catalog::lookup(&s.scope_type)
+                .target_type
+                .as_deref()
+                == Some("creator")
+        })
+        .map(|s| s.scope_type.as_str())
+        .collect();
+    if creator_scopes.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "[keys.{name}]: a key's creator scopes can target a user or groups, not both: declare \
+         two keys. It sets both user_ids and group_ids for {}, and Roblox keeps only the group \
+         targets of such a key, without an error.",
+        creator_scopes.join(", ")
+    );
+}
+
 pub fn load() -> Result<Config> {
     load_from(Path::new(FILE))
 }
@@ -698,6 +736,7 @@ pub fn load_from(path: &Path) -> Result<Config> {
             if settings.readonly || cfg.readonly {
                 check_readonly(generated_name, &cfg.scopes)?;
             }
+            check_creator_targets(generated_name, cfg)?;
         }
         let fanned_out =
             generated.len() > 1 || generated.iter().any(|(_, k)| k.env_group.is_some());
@@ -1668,6 +1707,53 @@ scopes = [\"universe:teleport-everyone\"]
         .unwrap_err()
         .to_string();
         assert!(err.contains("teleport-everyone"), "got: {err}");
+    }
+
+    /// Measured on 2026-11-30: a key sent a creator scope on a group and on a
+    /// user came back with the group only, and nothing said so. Refused at
+    /// load, before anything is sent.
+    #[test]
+    fn a_creator_scope_on_a_user_and_groups_is_refused() {
+        let err = load_text(
+            "creator_mix",
+            "[keys.assets]
+universe_ids = [109876543210987]
+group_ids = [1234567890]
+user_ids = [1234567891]
+scopes = [\"asset:read,write\"]
+",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("can target a user or groups, not both: declare two keys"),
+            "got: {err}"
+        );
+        assert!(err.contains("[keys.assets]"), "got: {err}");
+        assert!(err.contains("asset"), "got: {err}");
+    }
+
+    /// Each half alone is a key Roblox stores as sent, and ids beside scopes
+    /// that target no creator are sent nowhere.
+    #[test]
+    fn creator_targets_of_one_kind_or_no_creator_scope_load() {
+        for (label, text) in [
+            (
+                "creator_groups",
+                "[keys.assets]\ngroup_ids = [1234567890, 1234567892]\nscopes = [\"asset:read\"]\n",
+            ),
+            (
+                "creator_user",
+                "[keys.assets]\nuser_ids = [1234567891]\nscopes = [\"asset:read\"]\n",
+            ),
+            (
+                "creator_none",
+                "[keys.shop]\nuniverse_ids = [109876543210987]\ngroup_ids = [1234567890]\n\
+                 user_ids = [1234567891]\nscopes = [\"developer-product:read\"]\n",
+            ),
+        ] {
+            assert!(load_text(label, text).is_ok(), "{label}");
+        }
     }
 
     /// A fan-out names the generated sibling, not the declaration: that is the

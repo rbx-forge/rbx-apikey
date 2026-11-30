@@ -370,7 +370,8 @@ pub struct StatusDocument {
 pub struct StatusEntry {
     pub name: String,
     /// `HEALTHY`, `PENDING`, `EXPIRED`, `EXPIRING_SOON`, `ORPHAN_LOCK`,
-    /// `ORPHAN_REMOTE`, `SECRET_MISSING`, `DISABLED` or `CHECK_FAILED`: the
+    /// `ORPHAN_REMOTE`, `SECRET_MISSING`, `SECRET_UNREADABLE`, `DISABLED`,
+    /// `CREATOR_DRIFT` or `CHECK_FAILED`: the
     /// same word the human form prints beside the glyph.
     pub status: String,
     /// True only for `HEALTHY`, so a consumer can gate on one field without
