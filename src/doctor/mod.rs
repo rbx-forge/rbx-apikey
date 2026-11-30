@@ -281,6 +281,10 @@ fn credentials_section(
                  key. Pass --no-auto-cookie or set RBX_COOKIE= if you did not intend it.",
             ),
         ),
+        None if global.cookie_refused() => s.push(Line::info(
+            "Studio cookie",
+            "none: RBX_COOKIE= (or --cookie \"\") turns it off, and Studio is not looked up",
+        )),
         None => s.push(Line::info(
             "Studio cookie",
             "none (auto-detection off or no Studio install)",
