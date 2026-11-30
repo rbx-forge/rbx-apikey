@@ -97,6 +97,7 @@ Compare the file, the lockfile and, with `--remote`, Roblox. Changes nothing.
 | `SECRET_MISSING` | No stored secret, including one `create` could not store (a key printed with `--stdout` is not missing: it is held elsewhere) |
 | `SECRET_UNREADABLE` | The secret's file is there and could not be read; the error follows. The other keys are still checked |
 | `DISABLED` | |
+| `CREATOR_DRIFT` | Roblox stores other creator targets (`G<id>`, `U<id>`) than the file asks for (`--remote` only). Compared when the lockfile knows the owners the targets come from |
 | `CHECK_FAILED` | Roblox could not be asked |
 
 `--json` gives one verdict per key ([fields](reference/json.md#rbx-apikey-status-json)).
