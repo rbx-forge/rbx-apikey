@@ -1577,8 +1577,8 @@ dependencies = [
 
 [[package]]
 name = "rbx-core"
-version = "0.3.0"
-source = "git+https://github.com/rbx-forge/rbx-core?tag=v0.3.0#bf091b916172c97103ef23f5e3b2df0727edd2c0"
+version = "0.4.0"
+source = "git+https://github.com/rbx-forge/rbx-core?tag=v0.4.0#46c24f317ed5c45416460c0338cf58dd302b479f"
 dependencies = [
  "anyhow",
  "aws-lc-rs",
