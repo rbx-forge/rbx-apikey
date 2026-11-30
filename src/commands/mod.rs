@@ -338,6 +338,8 @@ mod tests {
 
     #[test]
     fn an_explicit_cookie_reaches_the_client() {
+        // Resolution holds the cookie process-wide (`rbx_core::cookie`).
+        let _lock = rbx_core::cookie::test_lock();
         let mut global = flags(false);
         global.cookie = Some("explicit".into());
         assert_eq!(make_client(&global).cookie(), Some("explicit"));

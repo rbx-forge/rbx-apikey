@@ -83,7 +83,8 @@ impl RbxApiKeyClient {
     /// Exists for the one test asserting that `make_client` adds nothing to
     /// what `resolve_cookie` decided: the field itself is private so that
     /// nothing outside this module can send the cookie by a route that skips
-    /// `cookie_header`. `cfg(test)` for the same reason `with_base_url` is:
+    /// `rbx_core::session::cookie_header`, which applies the value Roblox
+    /// last rotated it to. `cfg(test)` for the same reason `with_base_url` is:
     /// outside the test build it would be dead code under `-D warnings`.
     #[cfg(test)]
     pub(crate) fn cookie(&self) -> Option<&str> {
@@ -91,6 +92,10 @@ impl RbxApiKeyClient {
     }
 
     /// Build a `.ROBLOSECURITY=...` header value, or fail with a friendly message.
+    ///
+    /// The value is the one to send now, rotation applied (`rbx_core::cookie`).
+    /// A request closure that may be sent twice builds it from [`Self::raw_cookie`]
+    /// on every attempt instead, and sends through `rbx_core::cookie::send`.
     ///
     /// The `.ROBLOSECURITY=` prefixing itself lives in `rbx_core::session`,
     /// which is where the session check is: the check has to send the header
@@ -104,8 +109,9 @@ impl RbxApiKeyClient {
     /// supply one.
     ///
     /// A request closure builds its header from this on every attempt, with
-    /// `rbx_core::session::cookie_header`, so a value Roblox rotated during the
-    /// run (`rbx_core::cookie`) is the one a CSRF retry sends.
+    /// `rbx_core::session::cookie_header`, and sends through
+    /// `rbx_core::cookie::send`, so a value Roblox rotated during the run
+    /// (`rbx_core::cookie`) is the one a retry sends.
     ///
     /// The session check is keyed on this value, not on the header built from
     /// it: keying on both forms would make one run ask Roblox twice about the

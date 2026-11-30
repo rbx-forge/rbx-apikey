@@ -146,6 +146,8 @@ pub async fn run(global: &GlobalFlags, places: &[u64]) -> Result<()> {
 /// The header goes through `session::cookie_header`, the normalisation every
 /// other call applies: a cookie pasted with its `.ROBLOSECURITY=` prefix was
 /// prefixed a second time here, and Roblox answered 401 to a valid session.
+/// It is built on every attempt and sent through `rbx_core::cookie::send`, so
+/// a 429 or a 5xx that rotates the cookie is retried with the new value.
 async fn universe_permissions(
     client: &reqwest::Client,
     host: &str,
@@ -153,10 +155,10 @@ async fn universe_permissions(
     cookie: &str,
 ) -> Result<UniversePermissions> {
     let url = format!("{host}/v1/universes/{universe_id}/permissions");
-    let header = rbx_core::session::cookie_header(cookie);
     execute_json(|| {
-        let request = client.get(&url).header("Cookie", &header);
-        async move { request.send().await.map_err(Into::into) }
+        let header = rbx_core::session::cookie_header(cookie);
+        let request = client.get(&url).header("Cookie", header);
+        async move { rbx_core::cookie::send(request).await.map_err(Into::into) }
     })
     .await
 }
@@ -187,6 +189,45 @@ mod tests {
             let answer = universe_permissions(&client, &server.uri(), 1234567890, pasted)
                 .await
                 .unwrap_or_else(|e| panic!("{pasted}: {e:#}"));
+            assert!(answer.can_manage);
+        }
+    }
+
+    /// A 503 that rotates the cookie is retried with the new value, and so is
+    /// the next call.
+    #[tokio::test]
+    async fn a_retry_after_a_rotation_sends_the_new_cookie() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/universes/1234567890/permissions"))
+            .and(header("cookie", ".ROBLOSECURITY=before-rotation"))
+            .respond_with(
+                ResponseTemplate::new(503)
+                    .append_header("set-cookie", ".ROBLOSECURITY=after-rotation; path=/"),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1/universes/1234567890/permissions"))
+            .and(header("cookie", ".ROBLOSECURITY=after-rotation"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "canManage": true })),
+            )
+            .expect(2)
+            .mount(&server)
+            .await;
+        let client = build_client_with_user_agent(USER_AGENT);
+
+        // The run's cookie is process-wide: the lock keeps other tests that
+        // hold one out, and releases it at the end.
+        let _lock = rbx_core::cookie::test_lock();
+        rbx_core::cookie::hold("before-rotation", rbx_core::cookie::CookieSource::Explicit);
+        for _ in 0..2 {
+            let answer =
+                universe_permissions(&client, &server.uri(), 1234567890, "before-rotation")
+                    .await
+                    .unwrap();
             assert!(answer.can_manage);
         }
     }
