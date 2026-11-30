@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-11-30
+
+### Fixed
+
+- **A key whose creator scopes name a user and groups is refused when the file is read.** Roblox stores one target per creator scope entry, and a key declared with both `user_ids` and `group_ids` beside `asset:read,write` was created and updated with two entries, of which Roblox kept the group's alone, without an error. The message says to declare two keys. A key whose creator targets come from the owners of its universes, a user and a group, is warned about before anything is sent.
+- **`status --remote` compares the creator targets Roblox stores with the file**, and reports `CREATOR_DRIFT` with the missing or unasked targets instead of `HEALTHY`. A key whose owners the lockfile does not know yet, or whose scopes Roblox's answer does not list, is still `HEALTHY` and says that its creator targets were not compared.
+- **`RBX_COOKIE=` (or `--cookie ""`) is no cookie.** Built on rbx-core 0.5.2: an empty or blank value is never sent as a `.ROBLOSECURITY=` header, still keeps a signed-in Studio out as documented, and a command that needs a cookie says that the value is empty instead of suggesting to sign in to Studio. `doctor` says so on its cookie line.
+
 ## [0.4.1] - 2026-11-30
 
 ### Fixed
