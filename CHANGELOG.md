@@ -4,7 +4,9 @@
 
 ### Changed
 
-- The session cookie is followed when Roblox rotates it during a run. Roblox may answer a request with a new `.ROBLOSECURITY` value (`Set-Cookie`), and the old one can then be refused. Built on rbx-core 0.5.0, the rest of the run sends the new value, and one warning on stderr says the stored cookie will expire: replace `--cookie` / `RBX_COOKIE`, or sign in to Roblox Studio again if the cookie came from there. A new value is taken only from the answer to a request that carried the cookie, and a deletion is ignored. The value is never printed, logged or written anywhere.
+- The session cookie is followed when Roblox rotates it during a run. Roblox may answer a request with a new `.ROBLOSECURITY` value (`Set-Cookie`), and the old one can then be refused. Built on rbx-core 0.5.0, the rest of the run sends the new value, and one warning on stderr says what to do: a cookie passed with `--cookie` / `RBX_COOKIE` will expire and has to be replaced with a fresh one, and a cookie read from Roblox Studio may expire, so sign in to Studio again if requests start failing. A new value is taken only from the answer to a request that carried the cookie, and a deletion is ignored. The value is never printed, logged or written anywhere.
+
+- A cookie pasted as a whole browser `Cookie` header is accepted. A `--cookie` / `RBX_COOKIE` value copied with the other cookies around it (`a=b; .ROBLOSECURITY=<value>`), or with the name in another case or with spaces around it, is now reduced to its `.ROBLOSECURITY` value. Before, it gained a second `.ROBLOSECURITY=` prefix and Roblox refused it.
 
 ## [0.3.0] - 2026-11-30
 

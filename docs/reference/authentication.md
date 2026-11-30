@@ -2,7 +2,7 @@
 
 Roblox's API key administration is not on Open Cloud, so `rbx-apikey` authenticates with a `.ROBLOSECURITY` session cookie, taken in this order:
 
-1. `--cookie <value>` or `RBX_COOKIE`, with or without the `.ROBLOSECURITY=` prefix;
+1. `--cookie <value>` or `RBX_COOKIE`: the value alone, with the `.ROBLOSECURITY=` prefix, or a whole `Cookie` header pasted from a browser (`a=b; .ROBLOSECURITY=<value>`), from which the `.ROBLOSECURITY` value is taken;
 2. a signed-in local Roblox Studio, **only if you say yes**: an interactive run asks once, a run with nobody to ask refuses. `--auto-cookie` is the standing yes, `--no-auto-cookie` the standing no (it never overrides a cookie you passed).
 
 When the Studio session is used, a line on stderr says so. The cookie is held in memory for the run and sent only to Roblox; it is never written anywhere.
@@ -15,6 +15,8 @@ When the Studio session is used, a line on stderr says so. The cookie is held in
 ## In CI
 
 A runner has no Studio, and one that did must not borrow it, so every write (`create`, `update`, `regenerate`, `delete`, `prune`) needs `RBX_COOKIE` from a secret store there. Better: keep key management out of CI. The keys CI uses are minted on a workstation, and CI only reads them (`rbx-apikey resolve`, or a secret store).
+
+Roblox can rotate the cookie during a run. The rest of the run then sends the new value, and one warning on stderr says that the stored `RBX_COOKIE` will expire: copy a fresh one from a signed-in session into the secret store.
 
 ## Global flags
 
