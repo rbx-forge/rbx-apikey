@@ -33,6 +33,7 @@ mod owner_resolver;
 mod remote_view;
 pub mod scope_builder;
 pub mod scope_catalog;
+mod scope_refresh;
 mod secret_store;
 #[cfg(test)]
 mod test_support;
@@ -93,6 +94,11 @@ pub enum ApikeyCommands {
         /// vault. Everything else goes to stderr. One key only.
         #[arg(long, conflicts_with = "all")]
         stdout: bool,
+
+        /// Ask Roblox for its scope list now, rather than use the copy saved
+        /// in the last 24 hours.
+        #[arg(long = "refresh-scopes")]
+        refresh_scopes: bool,
     },
 
     /// Check whether you can create keys for an experience
@@ -225,6 +231,11 @@ pub enum ApikeyCommands {
         /// Skip confirmation prompt before pushing config to Roblox.
         #[arg(short = 'y', long = "yes")]
         yes: bool,
+
+        /// Ask Roblox for its scope list now, rather than use the copy saved
+        /// in the last 24 hours.
+        #[arg(long = "refresh-scopes")]
+        refresh_scopes: bool,
     },
 
     /// Rotate the API key secret.
@@ -388,7 +399,9 @@ pub async fn run(cli: Cli) -> Result<()> {
             no_verify,
             yes,
             stdout,
+            refresh_scopes,
         } => {
+            scope_refresh::load(refresh_scopes).await;
             commands::create::run(
                 global,
                 key.as_deref(),
@@ -453,7 +466,11 @@ pub async fn run(cli: Cli) -> Result<()> {
             no_ip,
             clean_files,
             yes,
-        } => commands::update::run(global, key.as_deref(), all, no_ip, clean_files, yes).await,
+            refresh_scopes,
+        } => {
+            scope_refresh::load(refresh_scopes).await;
+            commands::update::run(global, key.as_deref(), all, no_ip, clean_files, yes).await
+        }
 
         ApikeyCommands::Regenerate {
             key,

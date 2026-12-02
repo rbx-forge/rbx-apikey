@@ -22,7 +22,7 @@ use chrono::Utc;
 use colored::Colorize;
 use serde_json::Value;
 
-use crate::scope_catalog::{Catalog, ScopeInfo};
+use crate::scope_catalog::{self, Catalog, ScopeInfo, ServiceScope};
 
 const DEFAULT_OPENAPI_URL: &str =
     "https://raw.githubusercontent.com/Roblox/creator-docs/main/content/en-us/reference/cloud/openapi.json";
@@ -43,7 +43,7 @@ const OUTPUT_FILE: &str = "src/data/catalog.json";
 /// nothing about which scope caused it.
 ///
 /// Public, no credentials: it is the list the Creator Hub renders.
-const SCOPES_URL: &str = "https://apis.roblox.com/cloud-authentication/v1/scopes";
+const SCOPES_URL: &str = scope_catalog::SERVICE_URL;
 
 pub async fn regenerate(url: Option<&str>) -> Result<()> {
     let url = url.unwrap_or(DEFAULT_OPENAPI_URL);
@@ -305,63 +305,10 @@ fn parse_scopes(json_body: &str) -> Result<BTreeMap<String, ScopeInfo>> {
     Ok(scopes)
 }
 
-/// Copy descriptions from the catalog already on disk onto the freshly parsed
-/// scopes. Returns how many were carried over. A missing or unreadable file is
-/// not an error: the first ever run has nothing to carry.
-/// One scope type as the key service describes it.
-#[derive(Debug)]
-struct ServiceScope {
-    operations: BTreeSet<String>,
-    target_type: String,
-}
-
-/// Read the key service's scope list.
-///
-/// Its rows are one per `(scopeType, operation)` pair, so they get folded into
-/// one entry per scope type. `targetType` arrives as `""` for a scope that
-/// takes no target, which this maps to `"none"`: the spelling the catalog
-/// already uses and that `emit_for_scope` turns into `targetParts: ["*"]`.
+/// Read the key service's scope list. The parsing lives with the catalog,
+/// which reads the same list at run time.
 async fn fetch_service_scopes(url: &str) -> Result<BTreeMap<String, ServiceScope>> {
-    let body = fetch_openapi(url).await?;
-    let v: Value = serde_json::from_str(&body)
-        .map_err(|e| anyhow::anyhow!("Failed to parse the scope list: {e}"))?;
-
-    let rows = v
-        .get("scopes")
-        .and_then(|s| s.as_array())
-        .ok_or_else(|| anyhow::anyhow!("No `scopes` array in the response"))?;
-
-    let mut out: BTreeMap<String, ServiceScope> = BTreeMap::new();
-    for row in rows {
-        let Some(scope_type) = row.get("scopeType").and_then(|s| s.as_str()) else {
-            continue;
-        };
-        let target = match row.get("targetType").and_then(|t| t.as_str()) {
-            Some("") | None => "none",
-            Some(other) => other,
-        };
-        let entry = out
-            .entry(scope_type.to_string())
-            .or_insert_with(|| ServiceScope {
-                operations: BTreeSet::new(),
-                target_type: target.to_string(),
-            });
-        if entry.target_type != target {
-            bail!(
-                "The key service reports two different targets for `{scope_type}`: \
-                 `{}` and `{target}`. Refusing to guess which one a request should use.",
-                entry.target_type
-            );
-        }
-        if let Some(op) = row.get("operation").and_then(|o| o.as_str()) {
-            entry.operations.insert(op.to_string());
-        }
-    }
-
-    if out.is_empty() {
-        bail!("The key service returned no scopes");
-    }
-    Ok(out)
+    scope_catalog::parse_service_scopes(&fetch_openapi(url).await?)
 }
 
 /// Apply the service's targets and operations over what the spec inferred, and
@@ -427,6 +374,9 @@ fn reconcile(
     corrections
 }
 
+/// Copy descriptions from the catalog already on disk onto the freshly parsed
+/// scopes. Returns how many were carried over. A missing or unreadable file is
+/// not an error: the first ever run has nothing to carry.
 fn carry_over_descriptions(path: &Path, scopes: &mut BTreeMap<String, ScopeInfo>) -> usize {
     let Ok(existing) = std::fs::read_to_string(path) else {
         return 0;
