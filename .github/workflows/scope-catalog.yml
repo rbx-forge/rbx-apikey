@@ -12,8 +12,9 @@ name: Scope catalog refresh
 # `500 Internal Server Error: Exception was thrown by handler` naming neither
 # the scope nor the field. This is the cheap alarm for that.
 #
-# This never pushes to main. A change arrives as a pull request that merges
-# itself once CI passes: since `create` and `update` read the service at run
+# This never pushes to main itself. A change arrives as a pull request that
+# merges itself once the required checks pass, unless this run's own test
+# failed: since `create` and `update` read the service at run
 # time, this catalog is their fallback, not their source.
 
 on:
@@ -251,7 +252,12 @@ jobs:
       # it. Only with the app token: a pull request opened with GITHUB_TOKEN
       # starts no CI, so its auto-merge would wait forever.
       - name: Merge once CI passes
-        if: steps.cpr.outputs.pull-request-number != '' && steps.app-token.outputs.token != ''
+        # Not when this run's own `cargo test` failed: that pull request is
+        # for a person to read.
+        if: >-
+          steps.cpr.outputs.pull-request-number != '' &&
+          steps.app-token.outputs.token != '' &&
+          steps.verify.outputs.exit == '0'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR: ${{ steps.cpr.outputs.pull-request-number }}

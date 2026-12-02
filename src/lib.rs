@@ -457,6 +457,9 @@ pub async fn run(cli: Cli) -> Result<()> {
         }
 
         ApikeyCommands::Status { remote, json } => {
+            // The same list `create` and `update` build from, so a key they
+            // just made is not reported against another one.
+            scope_refresh::load(false).await;
             commands::status::run(global, remote, OutputFormat::from_json_flag(json)).await
         }
 
@@ -507,7 +510,10 @@ pub async fn run(cli: Cli) -> Result<()> {
             }
         },
 
-        ApikeyCommands::Doctor(doctor_cli) => doctor::run(doctor_cli, global).await,
+        ApikeyCommands::Doctor(doctor_cli) => {
+            scope_refresh::load(false).await;
+            doctor::run(doctor_cli, global).await
+        }
     }
 }
 

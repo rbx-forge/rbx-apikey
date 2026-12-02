@@ -203,7 +203,7 @@ pub fn build(
             // likely a typo; against the bundled one, it may also be a scope
             // Roblox added since this release.
             let source = if scope_catalog::from_service() {
-                "neither in Roblox's scope list nor in this binary's catalog"
+                "neither in Roblox's scope list as last read nor in this binary's catalog"
             } else {
                 "not in this binary's catalog, which is used when Roblox's scope list cannot be read"
             };
