@@ -1,11 +1,11 @@
 //! Scope catalog. Lookups are advisory: unknown scopes emit warnings, not errors.
 //!
 //! Two sources. The bundled one is `src/data/catalog.json`, embedded at compile
-//! time, and is all a command sees by default. `create` and `update` replace its
-//! targets and operations with the key service's own list (see
-//! [`crate::scope_refresh`]), because Roblox changes that list every few days
-//! and a binary cannot keep up: the bundled copy is then the fallback, and the
-//! source of the descriptions the service does not publish.
+//! time, and is all a command sees by default. `create`, `update`, `status`
+//! and `doctor` replace its targets and operations with the key service's own
+//! list (see [`crate::scope_refresh`]), because Roblox changes that list every
+//! few days and a binary cannot keep up: the bundled copy is then the fallback,
+//! and the source of the descriptions the service does not publish.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -65,7 +65,44 @@ pub struct ServiceScope {
 /// one entry per scope type. `targetType` arrives as `""` for a scope that
 /// takes no target, which this maps to `"none"`: the spelling the catalog
 /// already uses and that `emit_for_scope` turns into `targetParts: ["*"]`.
+///
+/// Refuses a scope reported with two targets: `catalog regenerate` writes what
+/// this returns, and a request can only send one.
 pub fn parse_service_scopes(body: &str) -> Result<BTreeMap<String, ServiceScope>> {
+    let (scopes, conflicts) = parse_rows(body)?;
+    if let Some((scope_type, first, second)) = conflicts.into_iter().next() {
+        bail!(
+            "The key service reports two different targets for `{scope_type}`: \
+             `{first}` and `{second}`. Refusing to guess which one a request should use."
+        );
+    }
+    if scopes.is_empty() {
+        bail!("The key service returned no scopes");
+    }
+    Ok(scopes)
+}
+
+/// As [`parse_service_scopes`], for a run that builds keys: a scope reported
+/// with two targets is left out, so the bundled catalog answers for it, and its
+/// name is returned. One inconsistent row does not throw away the rest.
+pub fn parse_service_scopes_lenient(
+    body: &str,
+) -> Result<(BTreeMap<String, ServiceScope>, Vec<String>)> {
+    let (mut scopes, conflicts) = parse_rows(body)?;
+    let mut names: Vec<String> = conflicts.into_iter().map(|(name, _, _)| name).collect();
+    names.dedup();
+    for name in &names {
+        scopes.remove(name);
+    }
+    if scopes.is_empty() {
+        bail!("The key service returned no scopes");
+    }
+    Ok((scopes, names))
+}
+
+type Conflict = (String, String, String);
+
+fn parse_rows(body: &str) -> Result<(BTreeMap<String, ServiceScope>, Vec<Conflict>)> {
     let v: Value = serde_json::from_str(body)
         .map_err(|e| anyhow::anyhow!("Failed to parse the scope list: {e}"))?;
 
@@ -75,6 +112,7 @@ pub fn parse_service_scopes(body: &str) -> Result<BTreeMap<String, ServiceScope>
         .ok_or_else(|| anyhow::anyhow!("No `scopes` array in the response"))?;
 
     let mut out: BTreeMap<String, ServiceScope> = BTreeMap::new();
+    let mut conflicts = Vec::new();
     for row in rows {
         let Some(scope_type) = row.get("scopeType").and_then(|s| s.as_str()) else {
             continue;
@@ -90,21 +128,17 @@ pub fn parse_service_scopes(body: &str) -> Result<BTreeMap<String, ServiceScope>
                 target_type: target.to_string(),
             });
         if entry.target_type != target {
-            bail!(
-                "The key service reports two different targets for `{scope_type}`: \
-                 `{}` and `{target}`. Refusing to guess which one a request should use.",
-                entry.target_type
-            );
+            conflicts.push((
+                scope_type.to_string(),
+                entry.target_type.clone(),
+                target.to_string(),
+            ));
         }
         if let Some(op) = row.get("operation").and_then(|o| o.as_str()) {
             entry.operations.insert(op.to_string());
         }
     }
-
-    if out.is_empty() {
-        bail!("The key service returned no scopes");
-    }
-    Ok(out)
+    Ok((out, conflicts))
 }
 
 /// The service's list, once a command has loaded it. Set at most once per
@@ -129,8 +163,18 @@ fn merge(
 ) -> BTreeMap<String, ScopeInfo> {
     let mut merged = bundled.clone();
     for (name, svc) in service {
+        // A row without an operation names none: keep the bundled ones
+        // rather than call every requested operation unknown.
+        let operations = if svc.operations.is_empty() {
+            bundled
+                .get(name)
+                .map(|b| b.operations.clone())
+                .unwrap_or_default()
+        } else {
+            svc.operations.iter().cloned().collect()
+        };
         let info = ScopeInfo {
-            operations: svc.operations.iter().cloned().collect(),
+            operations,
             target_type: svc.target_type.clone(),
             description: bundled.get(name).and_then(|b| b.description.clone()),
         };

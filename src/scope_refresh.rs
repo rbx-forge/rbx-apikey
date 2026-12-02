@@ -1,4 +1,5 @@
-//! The key service's scope list, read at run time by `create` and `update`.
+//! The key service's scope list, read at run time by `create`, `update`,
+//! `status` and `doctor`.
 //!
 //! Roblox changes that list every few days (three times between 2026-11-22 and
 //! 2026-12-02), and the bundled catalog only moves with a release. A key built
@@ -25,6 +26,9 @@ const MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// held up: the fallback is always there.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
+/// A network that drops the packets fails here rather than at `TIMEOUT`.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+
 const FILE: &str = "scopes.json";
 
 type Scopes = std::collections::BTreeMap<String, ServiceScope>;
@@ -34,22 +38,57 @@ type Scopes = std::collections::BTreeMap<String, ServiceScope>;
 /// the bundled catalog, which is what every version before this one did.
 pub async fn load(refresh: bool) {
     let path = cache_dir().map(|d| d.join(FILE));
-    let outcome = resolve(path.as_deref(), refresh, SystemTime::now(), fetch).await;
+    let outcome = resolve(
+        path.as_deref(),
+        refresh,
+        SystemTime::now(),
+        bundled_date(),
+        fetch,
+    )
+    .await;
     if let Some(scopes) = &outcome.scopes {
         scope_catalog::use_service_scopes(scopes);
     }
-    if let Some(warning) = outcome.warning {
+    for warning in outcome.warnings {
         eprintln!("{}", format!("  ⚠ {warning}").yellow());
     }
+}
+
+/// When the bundled catalog was refreshed: its `version` is that date.
+fn bundled_date() -> Option<SystemTime> {
+    let date = chrono::NaiveDate::parse_from_str(scope_catalog::version(), "%Y-%m-%d").ok()?;
+    let secs = date.and_hms_opt(0, 0, 0)?.and_utc().timestamp();
+    Some(SystemTime::UNIX_EPOCH + Duration::from_secs(u64::try_from(secs).ok()?))
 }
 
 #[derive(Debug)]
 struct Outcome {
     scopes: Option<Scopes>,
-    warning: Option<String>,
+    warnings: Vec<String>,
 }
 
-async fn resolve<F, Fut>(path: Option<&Path>, refresh: bool, now: SystemTime, fetch: F) -> Outcome
+/// A parsed list, with a warning for each scope dropped from it.
+fn parse(body: &str) -> Result<(Scopes, Vec<String>)> {
+    let (scopes, conflicts) = scope_catalog::parse_service_scopes_lenient(body)?;
+    let warnings = conflicts
+        .into_iter()
+        .map(|name| {
+            format!(
+                "Roblox's scope list gives two targets for `{name}`, so this binary's \
+                 catalog answers for it"
+            )
+        })
+        .collect();
+    Ok((scopes, warnings))
+}
+
+async fn resolve<F, Fut>(
+    path: Option<&Path>,
+    refresh: bool,
+    now: SystemTime,
+    bundled: Option<SystemTime>,
+    fetch: F,
+) -> Outcome
 where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<String>>,
@@ -57,26 +96,26 @@ where
     let saved = path.and_then(read_saved);
 
     if !refresh {
-        if let Some((scopes, modified)) = &saved {
+        if let Some((scopes, warnings, modified)) = &saved {
             if age(*modified, now) < MAX_AGE {
                 return Outcome {
                     scopes: Some(scopes.clone()),
-                    warning: None,
+                    warnings: warnings.clone(),
                 };
             }
         }
     }
 
     let error = match fetch().await {
-        Ok(body) => match scope_catalog::parse_service_scopes(&body) {
-            Ok(scopes) => {
+        Ok(body) => match parse(&body) {
+            Ok((scopes, warnings)) => {
                 if let Some(path) = path {
                     // Best effort: without a saved copy the next run asks again.
                     let _ = save(path, &body);
                 }
                 return Outcome {
                     scopes: Some(scopes),
-                    warning: None,
+                    warnings,
                 };
             }
             Err(e) => e,
@@ -84,27 +123,47 @@ where
         Err(e) => e,
     };
 
+    let bundled_line = |why: String| {
+        format!(
+            "could not read Roblox's scope list ({error:#}), using the list built into this \
+             binary ({}){why}",
+            scope_catalog::version()
+        )
+    };
     match saved {
-        Some((scopes, modified)) => Outcome {
-            scopes: Some(scopes),
-            warning: Some(format!(
-                "could not read Roblox's scope list ({error:#}), using the copy saved {} ago",
+        // A copy older than the bundled catalog knows less than it.
+        Some((_, _, modified)) if bundled.is_some_and(|b| modified < b) => Outcome {
+            scopes: None,
+            warnings: vec![bundled_line(format!(
+                ", newer than the copy saved {} ago",
                 describe_age(age(modified, now))
-            )),
+            ))],
         },
+        Some((scopes, mut warnings, modified)) => {
+            warnings.insert(
+                0,
+                format!(
+                    "could not read Roblox's scope list ({error:#}), using the copy saved {} ago",
+                    describe_age(age(modified, now))
+                ),
+            );
+            Outcome {
+                scopes: Some(scopes),
+                warnings,
+            }
+        }
         None => Outcome {
             scopes: None,
-            warning: Some(format!(
-                "could not read Roblox's scope list ({error:#}), using the list built into \
-                 this binary ({})",
-                scope_catalog::version()
-            )),
+            warnings: vec![bundled_line(String::new())],
         },
     }
 }
 
 async fn fetch() -> Result<String> {
-    let client = reqwest::Client::builder().timeout(TIMEOUT).build()?;
+    let client = reqwest::Client::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(TIMEOUT)
+        .build()?;
     let resp = client.get(scope_catalog::SERVICE_URL).send().await?;
     let status = resp.status();
     if !status.is_success() {
@@ -115,11 +174,11 @@ async fn fetch() -> Result<String> {
 
 /// A saved copy that still parses, with the time it was written. A copy that
 /// does not parse is treated as absent, so the service is asked again.
-fn read_saved(path: &Path) -> Option<(Scopes, SystemTime)> {
+fn read_saved(path: &Path) -> Option<(Scopes, Vec<String>, SystemTime)> {
     let body = std::fs::read_to_string(path).ok()?;
     let modified = std::fs::metadata(path).ok()?.modified().ok()?;
-    let scopes = scope_catalog::parse_service_scopes(&body).ok()?;
-    Some((scopes, modified))
+    let (scopes, warnings) = parse(&body).ok()?;
+    Some((scopes, warnings, modified))
 }
 
 fn save(path: &Path, body: &str) -> std::io::Result<()> {
@@ -193,13 +252,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (path, written) = saved(dir.path(), LIST);
 
-        let out = resolve(Some(&path), false, written + hours(23), || async {
+        let out = resolve(Some(&path), false, written + hours(23), None, || async {
             panic!("the service was asked")
         })
         .await;
 
         assert!(out.scopes.unwrap().contains_key("group"));
-        assert!(out.warning.is_none());
+        assert!(out.warnings.is_empty());
     }
 
     #[tokio::test]
@@ -207,13 +266,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (path, written) = saved(dir.path(), LIST);
 
-        let out = resolve(Some(&path), false, written + hours(25), || async {
+        let out = resolve(Some(&path), false, written + hours(25), None, || async {
             Ok(OTHER.to_string())
         })
         .await;
 
         assert!(out.scopes.unwrap().contains_key("universe"));
-        assert!(out.warning.is_none());
+        assert!(out.warnings.is_empty());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), OTHER);
     }
 
@@ -222,7 +281,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (path, written) = saved(dir.path(), LIST);
 
-        let out = resolve(Some(&path), true, written, || async {
+        let out = resolve(Some(&path), true, written, None, || async {
             Ok(OTHER.to_string())
         })
         .await;
@@ -235,10 +294,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (path, written) = saved(dir.path(), LIST);
 
-        let out = resolve(Some(&path), false, written + hours(72), unreachable).await;
+        let out = resolve(Some(&path), false, written + hours(72), None, unreachable).await;
 
         assert!(out.scopes.unwrap().contains_key("group"));
-        let warning = out.warning.unwrap();
+        let warning = out.warnings.join(" | ");
         assert!(warning.contains("offline"), "{warning}");
         assert!(warning.contains("3 days"), "{warning}");
     }
@@ -248,11 +307,64 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
 
-        let out = resolve(Some(&path), false, SystemTime::now(), unreachable).await;
+        let out = resolve(Some(&path), false, SystemTime::now(), None, unreachable).await;
 
         assert!(out.scopes.is_none());
-        assert!(out.warning.unwrap().contains("built into this binary"));
+        assert!(out.warnings.join(" | ").contains("built into this binary"));
         assert!(!path.exists());
+    }
+
+    /// A release carries a newer catalog than a copy saved weeks before:
+    /// offline, the release wins.
+    #[tokio::test]
+    async fn a_copy_older_than_the_bundled_catalog_gives_way_to_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, written) = saved(dir.path(), LIST);
+
+        let out = resolve(
+            Some(&path),
+            false,
+            written + hours(21 * 24),
+            Some(written + hours(24)),
+            unreachable,
+        )
+        .await;
+
+        assert!(out.scopes.is_none());
+        let warnings = out.warnings.join(" | ");
+        assert!(warnings.contains("built into this binary"), "{warnings}");
+        assert!(
+            warnings.contains("newer than the copy saved 21 days ago"),
+            "{warnings}"
+        );
+    }
+
+    /// One scope with two targets is set aside, not the whole list.
+    #[tokio::test]
+    async fn a_scope_with_two_targets_is_left_to_the_bundled_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        let body = r#"{"scopes": [
+            {"scopeType": "group", "operation": "read", "targetType": ""},
+            {"scopeType": "group", "operation": "write", "targetType": "creator"},
+            {"scopeType": "asset", "operation": "read", "targetType": "creator"}
+        ]}"#;
+
+        let out = resolve(Some(&path), false, SystemTime::now(), None, || async {
+            Ok(body.to_string())
+        })
+        .await;
+
+        let scopes = out.scopes.unwrap();
+        assert!(scopes.contains_key("asset"));
+        assert!(!scopes.contains_key("group"));
+        assert_eq!(out.warnings.len(), 1);
+        assert!(out.warnings[0].contains("`group`"), "{}", out.warnings[0]);
+    }
+
+    #[test]
+    fn the_bundled_date_reads_from_the_catalog_version() {
+        assert!(bundled_date().is_some());
     }
 
     /// A list that changed shape is not saved: the copy on disk stays usable.
@@ -261,13 +373,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (path, written) = saved(dir.path(), LIST);
 
-        let out = resolve(Some(&path), true, written, || async {
+        let out = resolve(Some(&path), true, written, None, || async {
             Ok(r#"{"scopes": []}"#.to_string())
         })
         .await;
 
         assert!(out.scopes.unwrap().contains_key("group"));
-        assert!(out.warning.unwrap().contains("no scopes"));
+        assert!(out.warnings.join(" | ").contains("no scopes"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), LIST);
     }
 
@@ -276,7 +388,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (path, written) = saved(dir.path(), "not json");
 
-        let out = resolve(Some(&path), false, written, || async {
+        let out = resolve(Some(&path), false, written, None, || async {
             Ok(LIST.to_string())
         })
         .await;
@@ -290,7 +402,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("rbx-apikey").join(FILE);
 
-        resolve(Some(&path), false, SystemTime::now(), || async {
+        resolve(Some(&path), false, SystemTime::now(), None, || async {
             Ok(LIST.to_string())
         })
         .await;
