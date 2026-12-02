@@ -198,13 +198,17 @@ pub fn build(
     for spec in &key_cfg.scopes {
         let lookup = scope_catalog::lookup(&spec.scope_type);
         if !lookup.known {
-            // Nothing for the reader to run: the catalog is embedded with
-            // `include_str!`, so an installed binary cannot refresh it, and
-            // `catalog regenerate` (where this used to point) only does
-            // anything from a checkout. What is actionable is the guess itself,
-            // and where a wrong one surfaces.
+            // What is actionable is the guess itself, and where a wrong one
+            // surfaces. Against Roblox's own list, an unknown scope is most
+            // likely a typo; against the bundled one, it may also be a scope
+            // Roblox added since this release.
+            let source = if scope_catalog::from_service() {
+                "neither in Roblox's scope list nor in this binary's catalog"
+            } else {
+                "not in this binary's catalog, which is used when Roblox's scope list cannot be read"
+            };
             warnings.push(format!(
-                "unknown scope \"{}\" - not in this binary's catalog, sending it as a universe-target scope. If that guess is wrong, key creation is where it fails, not a later call. The catalog ships with the binary, so a newer release is what carries scopes Roblox has added since.",
+                "unknown scope \"{}\" - {source}, sending it as a universe-target scope. If that guess is wrong, key creation is where it fails, not a later call.",
                 spec.scope_type
             ));
         } else {

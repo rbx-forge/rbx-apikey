@@ -1,10 +1,22 @@
-//! Bundled scope catalog. Loaded once from `src/data/catalog.json` (embedded at compile time).
-//! Lookups are advisory: unknown scopes emit warnings, not errors.
+//! Scope catalog. Lookups are advisory: unknown scopes emit warnings, not errors.
+//!
+//! Two sources. The bundled one is `src/data/catalog.json`, embedded at compile
+//! time, and is all a command sees by default. `create` and `update` replace its
+//! targets and operations with the key service's own list (see
+//! [`crate::scope_refresh`]), because Roblox changes that list every few days
+//! and a binary cannot keep up: the bundled copy is then the fallback, and the
+//! source of the descriptions the service does not publish.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
+use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// The key service's scope list: the only document that says what a creation
+/// request may send for each scope. Public, no authentication.
+pub const SERVICE_URL: &str = "https://apis.roblox.com/cloud-authentication/v1/scopes";
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ScopeInfo {
@@ -40,6 +52,102 @@ fn catalog() -> &'static Catalog {
     })
 }
 
+/// One scope type as the key service describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceScope {
+    pub operations: BTreeSet<String>,
+    pub target_type: String,
+}
+
+/// Parse the key service's scope list.
+///
+/// Its rows are one per `(scopeType, operation)` pair, so they get folded into
+/// one entry per scope type. `targetType` arrives as `""` for a scope that
+/// takes no target, which this maps to `"none"`: the spelling the catalog
+/// already uses and that `emit_for_scope` turns into `targetParts: ["*"]`.
+pub fn parse_service_scopes(body: &str) -> Result<BTreeMap<String, ServiceScope>> {
+    let v: Value = serde_json::from_str(body)
+        .map_err(|e| anyhow::anyhow!("Failed to parse the scope list: {e}"))?;
+
+    let rows = v
+        .get("scopes")
+        .and_then(|s| s.as_array())
+        .ok_or_else(|| anyhow::anyhow!("No `scopes` array in the response"))?;
+
+    let mut out: BTreeMap<String, ServiceScope> = BTreeMap::new();
+    for row in rows {
+        let Some(scope_type) = row.get("scopeType").and_then(|s| s.as_str()) else {
+            continue;
+        };
+        let target = match row.get("targetType").and_then(|t| t.as_str()) {
+            Some("") | None => "none",
+            Some(other) => other,
+        };
+        let entry = out
+            .entry(scope_type.to_string())
+            .or_insert_with(|| ServiceScope {
+                operations: BTreeSet::new(),
+                target_type: target.to_string(),
+            });
+        if entry.target_type != target {
+            bail!(
+                "The key service reports two different targets for `{scope_type}`: \
+                 `{}` and `{target}`. Refusing to guess which one a request should use.",
+                entry.target_type
+            );
+        }
+        if let Some(op) = row.get("operation").and_then(|o| o.as_str()) {
+            entry.operations.insert(op.to_string());
+        }
+    }
+
+    if out.is_empty() {
+        bail!("The key service returned no scopes");
+    }
+    Ok(out)
+}
+
+/// The service's list, once a command has loaded it. Set at most once per
+/// process, before the first lookup.
+static SERVICE: OnceLock<BTreeMap<String, ScopeInfo>> = OnceLock::new();
+
+/// Answer every later lookup from the key service's list.
+///
+/// Targets and operations come from the service, and a scope it adds is
+/// known from then on. Descriptions come from the bundled catalog, which is
+/// the only place that has them. A bundled scope the service does not list is
+/// kept as bundled, the way `catalog regenerate` keeps it: seven were in that
+/// case on 2026-12-02 (`localization`, `group.payout` among them), and
+/// dropping them would turn their bundled target into the universe guess.
+pub fn use_service_scopes(service: &BTreeMap<String, ServiceScope>) {
+    let _ = SERVICE.set(merge(service, &catalog().scopes));
+}
+
+fn merge(
+    service: &BTreeMap<String, ServiceScope>,
+    bundled: &BTreeMap<String, ScopeInfo>,
+) -> BTreeMap<String, ScopeInfo> {
+    let mut merged = bundled.clone();
+    for (name, svc) in service {
+        let info = ScopeInfo {
+            operations: svc.operations.iter().cloned().collect(),
+            target_type: svc.target_type.clone(),
+            description: bundled.get(name).and_then(|b| b.description.clone()),
+        };
+        merged.insert(name.clone(), info);
+    }
+    merged
+}
+
+/// Whether lookups answer from the key service's list rather than the bundled one.
+pub fn from_service() -> bool {
+    SERVICE.get().is_some()
+}
+
+fn scopes() -> &'static BTreeMap<String, ScopeInfo> {
+    SERVICE.get().unwrap_or(&catalog().scopes)
+}
+
 pub fn version() -> &'static str {
     &catalog().version
 }
@@ -61,7 +169,7 @@ pub struct Lookup {
 }
 
 pub fn lookup(scope_type: &str) -> Lookup {
-    match catalog().scopes.get(scope_type) {
+    match scopes().get(scope_type) {
         Some(info) => Lookup {
             known: true,
             target_type: Some(info.target_type.clone()),
@@ -78,7 +186,7 @@ pub fn lookup(scope_type: &str) -> Lookup {
 /// Operations the user asked for that the catalog doesn't list for this scope.
 /// Returns an empty Vec for unknown scopes (callers should check `lookup().known`).
 pub fn unknown_operations(scope_type: &str, requested: &[String]) -> Vec<String> {
-    let info = match catalog().scopes.get(scope_type) {
+    let info = match scopes().get(scope_type) {
         Some(i) => i,
         None => return Vec::new(),
     };
@@ -92,7 +200,7 @@ pub fn unknown_operations(scope_type: &str, requested: &[String]) -> Vec<String>
 }
 
 pub fn all_scopes() -> Vec<String> {
-    let mut v: Vec<String> = catalog().scopes.keys().cloned().collect();
+    let mut v: Vec<String> = scopes().keys().cloned().collect();
     v.sort();
     v
 }
@@ -100,6 +208,50 @@ pub fn all_scopes() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The service decides targets and operations and adds its new scopes;
+    /// the bundled catalog keeps the descriptions and the scopes the service
+    /// does not list.
+    #[test]
+    fn the_service_list_wins_and_keeps_bundled_descriptions() {
+        let service = parse_service_scopes(
+            r#"{"scopes": [
+                {"scopeType": "universe", "operation": "read", "targetType": "universe"},
+                {"scopeType": "brand-new", "operation": "read", "targetType": ""}
+            ]}"#,
+        )
+        .unwrap();
+        let bundled = BTreeMap::from([
+            (
+                "universe".to_string(),
+                ScopeInfo {
+                    operations: vec!["read".into(), "write".into()],
+                    target_type: "creator".into(),
+                    description: Some("Experiences".into()),
+                },
+            ),
+            (
+                "dropped".to_string(),
+                ScopeInfo {
+                    operations: vec!["read".into()],
+                    target_type: "none".into(),
+                    description: None,
+                },
+            ),
+        ]);
+
+        let merged = merge(&service, &bundled);
+
+        assert_eq!(merged["universe"].target_type, "universe");
+        assert_eq!(merged["universe"].operations, vec!["read".to_string()]);
+        assert_eq!(
+            merged["universe"].description.as_deref(),
+            Some("Experiences")
+        );
+        assert_eq!(merged["brand-new"].target_type, "none");
+        assert!(merged["brand-new"].description.is_none());
+        assert_eq!(merged["dropped"].target_type, "none");
+    }
 
     #[test]
     fn embedded_catalog_loads() {

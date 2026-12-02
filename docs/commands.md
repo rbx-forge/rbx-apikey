@@ -18,6 +18,7 @@ Create the key on Roblox and store its secret. Refuses, before creating anything
 | `--no-verify` | Skip the check that Roblox stored what was asked |
 | `--yes` | Skip the confirmation |
 | `--stdout` | Print the secret on stdout instead of storing it. One key, not with `--all`. See [Secret storage](reference/secrets.md#straight-to-a-vault) |
+| `--refresh-scopes` | Read Roblox's scope list now. See [The scope catalog](#the-scope-catalog) |
 
 A failed creation that Roblox reports as `500` prints the scopes it sent: a scope given a target it does not take fails that way.
 
@@ -34,6 +35,7 @@ Apply the file to existing keys: enabled, expiry, IP ranges, scopes. If `secret_
 | `--no-ip` | Allow every IP address |
 | `--clean-files` | If `secret_file` moved, delete the old file without asking |
 | `--yes` | Skip the confirmation |
+| `--refresh-scopes` | As for `create` |
 
 ### rbx-apikey regenerate
 
@@ -135,6 +137,10 @@ Nothing is preselected and there is no `--all`. A tracked key goes through `dele
 
 ## The scope catalog
 
+Which target and operations each scope takes. `create` and `update` read them from Roblox's own scope list, the one its key service applies, since Roblox changes it every few days. The list is saved for 24 hours in the user's cache directory (`%LOCALAPPDATA%\rbx-apikey\scopes.json` on Windows, `~/Library/Caches/rbx-apikey/` on macOS, `$XDG_CACHE_HOME/rbx-apikey/` or `~/.cache/rbx-apikey/` elsewhere), one copy for every project on the machine. `--refresh-scopes` reads it again before the day is out.
+
+When Roblox cannot be reached, an older saved copy is used, and without one the catalog built into the binary, with a warning that says which. The built-in catalog also supplies the descriptions, and the few scopes Roblox's list leaves out. Every other command reads the built-in catalog only.
+
 ### rbx-apikey scopes
 
 ```sh
@@ -142,11 +148,11 @@ rbx-apikey scopes list               # every known scope, by target type
 rbx-apikey scopes show universe      # one scope type
 ```
 
-The catalog is built into the binary and advisory: an unknown scope is a warning, and any string is forwarded. `scopes show --json` ([fields](reference/json.md#rbx-apikey-scopes-show-json)).
+These show the built-in catalog. It is advisory: an unknown scope is a warning, and any string is forwarded. `scopes show --json` ([fields](reference/json.md#rbx-apikey-scopes-show-json)).
 
 ### rbx-apikey catalog regenerate
 
-For maintainers. Rebuilds the catalog from Roblox's `openapi.json` (which scopes exist) and the key service's own list (which targets and operations a creation accepts; it wins where they disagree). A daily workflow runs it and opens a pull request on change.
+For maintainers. Rebuilds the catalog from Roblox's `openapi.json` (which scopes exist) and the key service's own list (which targets and operations a creation accepts; it wins where they disagree). A daily workflow runs it and merges the change once CI passes; a release then carries it into the built-in catalog.
 
 ## doctor
 
