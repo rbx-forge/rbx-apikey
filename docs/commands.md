@@ -139,7 +139,7 @@ Nothing is preselected and there is no `--all`. A tracked key goes through `dele
 
 Which target and operations each scope takes. `create` and `update` read them from Roblox's own scope list, the one its key service applies, since Roblox changes it every few days. The list is saved for 24 hours in the user's cache directory (`%LOCALAPPDATA%\rbx-apikey\scopes.json` on Windows, `~/Library/Caches/rbx-apikey/` on macOS, `$XDG_CACHE_HOME/rbx-apikey/` or `~/.cache/rbx-apikey/` elsewhere), one copy for every project on the machine. `--refresh-scopes` reads it again before the day is out.
 
-When Roblox cannot be reached, an older saved copy is used, and without one the catalog built into the binary, with a warning that says which. The built-in catalog also supplies the descriptions, and the few scopes Roblox's list leaves out. `status` and `doctor` read the same saved copy, so they judge a key against the list it was built from; `scopes list` and `scopes show` show the built-in catalog.
+When Roblox cannot be reached, an older saved copy is used, or the catalog built into the binary when there is no copy or the binary's catalog is newer, with a warning that says which. A scope Roblox's list gives two targets for is left to the built-in catalog, with a warning. The built-in catalog also supplies the descriptions, and the few scopes Roblox's list leaves out. `status` and `doctor` read the same saved copy, so they judge a key against the list it was built from; `scopes list` and `scopes show` show the built-in catalog.
 
 ### rbx-apikey scopes
 
