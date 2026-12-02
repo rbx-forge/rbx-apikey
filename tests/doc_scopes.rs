@@ -10,8 +10,8 @@
 //! Two things let it survive, and both are worth knowing:
 //!
 //! - **The tool is deliberately forgiving.** An unknown scope is a warning and
-//!   exit 0, because the catalog ships with the binary and Roblox adds scopes
-//!   between releases. That is right, and it means a wrong scope in a page
+//!   exit 0, because Roblox adds scopes faster than any catalog follows. That
+//!   is right, and it means a wrong scope in a page
 //!   surfaces only when somebody creates a key with it.
 //! - **Nothing read the scope tables**, while the authoritative list of scopes
 //!   sat in this very crate the whole time.
