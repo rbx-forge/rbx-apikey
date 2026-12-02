@@ -1,6 +1,6 @@
 {
-  "version": "2026-11-29",
-  "source_url": "https://github.com/Roblox/creator-docs/blob/47ec857d6a0805124d089d3a2f68d970ccbf70d0/content/en-us/reference/cloud/openapi.json",
+  "version": "2026-12-02",
+  "source_url": "https://github.com/Roblox/creator-docs/blob/b7aed4d40cc82baf275c75a1ed853a0223cefa7a/content/en-us/reference/cloud/openapi.json",
   "authority_url": "https://apis.roblox.com/cloud-authentication/v1/scopes",
   "scopes": {
     "ad.billing": {
@@ -431,6 +431,7 @@
     },
     "user.user-notification": {
       "operations": [
+        "read",
         "write"
       ],
       "target_type": "universe",
