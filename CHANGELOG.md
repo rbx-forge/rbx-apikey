@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-07
+
+### Changed
+
+- **The bundled scope catalog follows Roblox's key service of 2026-12-07.** New scopes: `badge`
+  (universe; read, write, delete), `feedback` (creator; read, write), `studio.plugin` (read),
+  `user.creator-notification` (read, write) and `user.showcase` (write). `user.inventory-item`
+  gains `delete`.
+
+### Security
+
+- `serde_json` 1.0.157, for RUSTSEC-2026-0649 (a `RawValue` deserialized from a map skipped JSON
+  validation) and RUSTSEC-2026-0650 (parsing untrusted input could overflow the stack).
+
 ## [0.5.0] - 2026-12-02
 
 ### Changed
