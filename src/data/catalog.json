@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-07",
-  "source_url": "https://github.com/Roblox/creator-docs/blob/15274606f14d3fdbd5536f1f482ab31ab2318a69/content/en-us/reference/cloud/openapi.json",
+  "version": "2026-12-08",
+  "source_url": "https://github.com/Roblox/creator-docs/blob/016eec04c745ed0d2542ea4aa55e32df0e139262/content/en-us/reference/cloud/openapi.json",
   "authority_url": "https://apis.roblox.com/cloud-authentication/v1/scopes",
   "scopes": {
     "ad.billing": {
