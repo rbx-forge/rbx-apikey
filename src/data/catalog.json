@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-08",
-  "source_url": "https://github.com/Roblox/creator-docs/blob/016eec04c745ed0d2542ea4aa55e32df0e139262/content/en-us/reference/cloud/openapi.json",
+  "version": "2026-12-09",
+  "source_url": "https://github.com/Roblox/creator-docs/blob/a98a0b134b52249fe64ec156ec6fe849253f5fc7/content/en-us/reference/cloud/openapi.json",
   "authority_url": "https://apis.roblox.com/cloud-authentication/v1/scopes",
   "scopes": {
     "ad.billing": {
@@ -177,6 +177,13 @@
       ],
       "target_type": "creator"
     },
+    "marketplace.favorite": {
+      "operations": [
+        "read",
+        "write"
+      ],
+      "target_type": "none"
+    },
     "marketplace.item": {
       "operations": [
         "publish",
@@ -244,13 +251,13 @@
       "operations": [
         "query"
       ],
-      "target_type": "creator"
+      "target_type": "none"
     },
     "research.role": {
       "operations": [
         "read"
       ],
-      "target_type": "creator"
+      "target_type": "none"
     },
     "scope": {
       "operations": [
