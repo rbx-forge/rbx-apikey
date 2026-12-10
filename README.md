@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> **Development has moved to [rbx-forge/kaji](https://github.com/rbx-forge/kaji/tree/main/tools/rbx-apikey).** This repository is archived. Its releases and documentation stay online, so existing installs and links keep working; new releases are published from kaji.
+
 # rbx-apikey
 
 Declare Roblox Open Cloud API keys in a file, and keep Roblox in step with it: create, update, rotate and delete keys from `rbxapikey.toml`, see when Roblox no longer matches, and find out why a key does not work.
