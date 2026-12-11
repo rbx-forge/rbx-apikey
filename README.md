@@ -1,60 +1,31 @@
-> [!IMPORTANT]
-> **Development has moved to [rbx-forge/kaji](https://github.com/rbx-forge/kaji/tree/main/tools/rbx-apikey).** This repository is archived. Its releases and documentation stay online, so existing installs and links keep working; new releases are published from kaji.
-
 # rbx-apikey
 
-Declare Roblox Open Cloud API keys in a file, and keep Roblox in step with it: create, update, rotate and delete keys from `rbxapikey.toml`, see when Roblox no longer matches, and find out why a key does not work.
+This repository only holds the releases of **rbx-apikey**, so that Rokit and mise can install it by name. The source code, the issues and the documentation live in [rbx-forge/kaji](https://github.com/rbx-forge/kaji/tree/main/tools/rbx-apikey).
 
-**Documentation: <https://rbx-forge.github.io/rbx-apikey/>**
+Documentation: <https://rbx-forge.github.io/kaji/rbx-apikey/>
 
 ## Install
 
-With [mise](https://mise.jdx.dev):
+With [Rokit](https://github.com/rojo-rbx/rokit):
 
-```bash
-mise use --pin github:rbx-forge/rbx-apikey
-```
-
-Or with [Rokit](https://github.com/rojo-rbx/rokit):
-
-```bash
+```sh
 rokit add rbx-forge/rbx-apikey
 ```
 
-Either one pins the latest release in your project's config.
+With [mise](https://mise.jdx.dev):
 
-Or take a binary for your platform from the [releases page](https://github.com/rbx-forge/rbx-apikey/releases), which ships a `SHA256SUMS` alongside the archives, or build from source:
-
-```bash
-cargo install --git https://github.com/rbx-forge/rbx-apikey --locked
+```sh
+mise use --pin github:rbx-forge/rbx-apikey
 ```
 
-## Quick start
+## Where the releases come from
 
-```toml
-# rbxapikey.toml
-[settings]
-default_expiration_months = 3
-default_allowed_cidrs = ["203.0.113.7/32"]
-default_secret_file = ".secrets/{name}.env"
+Each release here is a copy of the release `rbx-apikey-vX.Y.Z` of rbx-forge/kaji, with the same archives, made by kaji's release workflow. Check an archive with:
 
-[keys.deploy]
-universe_ids = [9876543210]
-scopes = ["universe-places:write", "universe:read"]
+```sh
+gh attestation verify rbx-apikey-v0.0.0-x86_64-pc-windows-msvc.zip --repo rbx-forge/kaji
 ```
 
-```bash
-rbx-apikey create deploy        # mint it on Roblox, write its secret
-rbx-apikey status --remote      # compare the file, the lockfile and Roblox
-rbx-apikey regenerate deploy    # rotate the secret
-rbx-apikey resolve deploy       # print the secret, for a script
-rbx-apikey doctor               # why doesn't this key work?
-```
+Releases before 0.5.2 were built in this repository: verify those with `--repo rbx-forge/rbx-apikey`.
 
-Gitignore `.secrets/`: `create`, `regenerate` and `update` refuse to write a secret into a file git does not ignore, before anything is sent to Roblox. Key administration is not on Open Cloud, so these commands use a Roblox session cookie, from `--cookie`, `RBX_COOKIE`, or a signed-in Studio after asking.
-
-`schemas/rbxapikey.schema.json` validates `rbxapikey.toml` in editors that read JSON Schema.
-
-## License
-
-[MPL-2.0](LICENSE). A community tool, not affiliated with Roblox Corporation.
+Report bugs and ask questions in [kaji's issues](https://github.com/rbx-forge/kaji/issues), with `rbx-apikey:` at the start of the title.
